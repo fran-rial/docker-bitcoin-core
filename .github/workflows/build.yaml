@@ -341,6 +341,41 @@ jobs:
         run: |
           bash 32/alpine/tests/workflow.sh
           bash 32/alpine/tests/native-workflow.sh
+      - name: Prepare artifact round-trip test
+        if: github.event_name == 'pull_request'
+        run: |
+          mkdir -p "$RUNNER_TEMP/artifact-check/amd64" "$RUNNER_TEMP/artifact-check/arm64"
+          printf 'amd64 digest\n' > "$RUNNER_TEMP/artifact-check/amd64/ghcr"
+          printf 'arm64 digest\n' > "$RUNNER_TEMP/artifact-check/arm64/ghcr"
+          printf 'dockerhub digest\n' > "$RUNNER_TEMP/artifact-check/arm64/dockerhub"
+      - name: Upload AMD64 test artifact
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: artifact-check-amd64
+          path: ${{ runner.temp }}/artifact-check/amd64/*
+          if-no-files-found: error
+          retention-days: 1
+      - name: Upload ARM64 test artifact
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: artifact-check-arm64
+          path: ${{ runner.temp }}/artifact-check/arm64/*
+          if-no-files-found: error
+          retention-days: 1
+      - name: Download test artifacts
+        if: github.event_name == 'pull_request'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: artifact-check-*
+          path: ${{ runner.temp }}/artifact-check/download
+      - name: Verify artifact layout
+        if: github.event_name == 'pull_request'
+        run: |
+          cmp "$RUNNER_TEMP/artifact-check/amd64/ghcr" "$RUNNER_TEMP/artifact-check/download/artifact-check-amd64/ghcr"
+          cmp "$RUNNER_TEMP/artifact-check/arm64/ghcr" "$RUNNER_TEMP/artifact-check/download/artifact-check-arm64/ghcr"
+          cmp "$RUNNER_TEMP/artifact-check/arm64/dockerhub" "$RUNNER_TEMP/artifact-check/download/artifact-check-arm64/dockerhub"
       - name: Discover Bitcoin 32+ builds
         id: matrix
         run: bash .github/scripts/native-matrix.sh
@@ -383,7 +418,7 @@ jobs:
         run: bash .github/scripts/build-native.sh
       - name: Record platform digests
         if: steps.prepare.outputs.build == 'true' && steps.final_tags.outputs.effective_push == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: native-${{ matrix.slug }}-${{ matrix.arch }}
           path: ${{ runner.temp }}/native-digests/*
@@ -413,7 +448,7 @@ jobs:
       - *final_tags
       - name: Download platform digests
         if: steps.prepare.outputs.build == 'true'
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: native-${{ matrix.slug }}-*
           path: ${{ runner.temp }}/native-digests
