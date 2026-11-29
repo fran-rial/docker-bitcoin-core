@@ -26,12 +26,6 @@ jobs:
           - "32/alpine-synology"
           - "28"
           - "28/alpine"
-          - "24"
-          - "24/alpine"
-          - "23"
-          - "23/alpine"
-          - "22"
-          - "22/alpine"
 
     steps:
       - name: Set up QEMU
@@ -61,9 +55,11 @@ jobs:
 
           build_context="${MATRIX_VERSION}"
           use_dev_urandom="0"
+          build_jobs=""
           if [[ "${MATRIX_VERSION}" == "32/alpine-synology" ]]; then
             build_context="32/alpine"
             use_dev_urandom="1"
+            build_jobs="2"
           fi
 
           if [ ! -d "${build_context}" ]; then
@@ -191,6 +187,7 @@ jobs:
             echo "platforms=${platforms}"
             echo "build_context=${build_context}"
             echo "use_dev_urandom=${use_dev_urandom}"
+            echo "build_jobs=${build_jobs}"
             echo "build_date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')"
             printf 'tag_suffixes=%s\n' "${tag_suffixes[*]}"
             echo "ghcr_repo=${ghcr_repo}"
@@ -303,6 +300,7 @@ jobs:
           RAW_TAGS: ${{ steps.final_tags.outputs.tags }}
           BUILD_CONTEXT: ${{ steps.prepare.outputs.build_context }}
           USE_DEV_URANDOM: ${{ steps.prepare.outputs.use_dev_urandom }}
+          BUILD_JOBS: ${{ steps.prepare.outputs.build_jobs }}
         run: |
           set -euo pipefail
 
@@ -311,6 +309,9 @@ jobs:
           build_args=()
           if [[ "${BUILD_CONTEXT}" == "32/alpine" ]]; then
             build_args+=(--build-arg "USE_DEV_URANDOM=${USE_DEV_URANDOM}")
+            if [[ -n "${BUILD_JOBS}" ]]; then
+              build_args+=(--build-arg "BUILD_JOBS=${BUILD_JOBS}")
+            fi
           fi
           for t in "${tag_arr[@]}"; do
             [ -n "$t" ] && tag_args+=(--tag "$t")

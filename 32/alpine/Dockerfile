@@ -4,7 +4,7 @@ ARG ALPINE_VERSION=3.24.4
 ARG BITCOIN_VERSION=32.1
 ARG BITCOIN_PREFIX=/opt/bitcoin-32.1
 ARG GUIX_SIGS_COMMIT=93aacee89333de43a96e7d128baa84e737c41b0b
-ARG BUILD_JOBS=2
+ARG BUILD_JOBS=auto
 ARG USE_DEV_URANDOM=0
 
 FROM alpine:${ALPINE_VERSION} AS builder
@@ -54,6 +54,24 @@ RUN set -eu; \
 WORKDIR /build/bitcoin-${BITCOIN_VERSION}
 
 RUN set -eu; \
+  jobs="${BUILD_JOBS}"; \
+  if [ "$jobs" = auto ]; then \
+    if jobs="$(nproc)"; then \
+      case "$jobs" in ''|*[!0-9]*) jobs= ;; esac; \
+    else \
+      jobs=; \
+    fi; \
+    if [ -z "$jobs" ] || ! [ "$jobs" -gt 0 ] 2>/dev/null; then \
+      echo "Could not determine processor count; using 4 build jobs" >&2; \
+      jobs=4; \
+    fi; \
+  fi; \
+  case "$jobs" in \
+    ''|*[!0-9]*) echo "BUILD_JOBS must be auto or a positive integer" >&2; exit 1 ;; \
+  esac; \
+  if ! [ "$jobs" -gt 0 ] 2>/dev/null; then \
+    echo "BUILD_JOBS must be auto or a positive integer" >&2; exit 1; \
+  fi; \
   case "${USE_DEV_URANDOM}" in \
     0) set -- ;; \
     1) set -- -DHAVE_GETRANDOM=OFF ;; \
@@ -69,7 +87,7 @@ RUN set -eu; \
     -DENABLE_WALLET=ON \
     -DWITH_ZMQ=ON \
     -DINSTALL_MAN=OFF \
-  && cmake --build build --parallel "${BUILD_JOBS}" \
+  && cmake --build build --parallel "$jobs" \
   && cmake --install build \
   && rm -rf /build/bitcoin-${BITCOIN_VERSION}
 

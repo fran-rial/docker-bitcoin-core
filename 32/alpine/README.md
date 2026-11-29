@@ -68,9 +68,13 @@ docker run --rm --entrypoint bitcoin-cli bitcoin-core:32.1-alpine-candidate -ver
 docker run --rm --entrypoint bitcoin-tx bitcoin-core:32.1-alpine-candidate -version
 ```
 
-The source build defaults to two parallel compile jobs to limit memory use on
-NAS hardware. Override this with `--build-arg BUILD_JOBS=4` on a host with
-more available memory.
+The standard source build uses the processor count reported by `nproc` for
+parallel compile jobs, falling back to four if it cannot determine a valid
+count. Processor count does not guarantee sufficient memory; use
+`--build-arg BUILD_JOBS=2` or another positive number to limit parallelism.
+The CI Synology variant explicitly uses two jobs. For local Synology builds,
+pass `BUILD_JOBS=2` as shown below: the shared Dockerfile cannot automatically
+identify the intended image variant or reliably detect the host NAS.
 
 ### Older Synology kernels without `getrandom`
 
@@ -96,7 +100,7 @@ not establish general support for older kernels.
 From the repository root on the DiskStation:
 
 ```sh
-docker build --platform linux/amd64 --build-arg USE_DEV_URANDOM=1 \
+docker build --platform linux/amd64 --build-arg USE_DEV_URANDOM=1 --build-arg BUILD_JOBS=2 \
   -t bitcoin-core:32.1-alpine-synology 32/alpine
 docker run --rm bitcoin-core:32.1-alpine-synology \
   -regtest -networkactive=0 -daemon=0 -nosettings -stopafterblockimport
