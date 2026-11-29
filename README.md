@@ -15,12 +15,14 @@ A bitcoin-core docker image with support for the following platforms:
 - `28.0`, `28` ([28/Dockerfile](https://github.com/ruimarinho/docker-bitcoin-core/blob/master/28/Dockerfile)) [**multi-arch**]
 - `28.0-alpine`, `28-alpine` ([28/alpine/Dockerfile](https://github.com/ruimarinho/docker-bitcoin-core/blob/master/28/alpine/Dockerfile))
 
-Bitcoin Core 28 reached [end of life](https://bitcoincore.org/en/lifecycle/)
-on 2026-04-19 and no longer normally receives upstream security fixes; it is
-affected by [CVE-2024-52911](https://bitcoincore.org/en/2026/05/05/disclose-cve-2024-52911/).
-Upgrade to a maintained release where possible. This repository no longer
-builds versions 22, 23 or 24; previously published tags may still exist in
-registries and should not be mistaken for maintained images.
+- `24.0.1`, `24` ([24/Dockerfile](https://github.com/ruimarinho/docker-bitcoin-core/blob/master/24/Dockerfile)) [**multi-arch**]
+- `24.0.1-alpine`, `24-alpine` ([24/alpine/Dockerfile](https://github.com/ruimarinho/docker-bitcoin-core/blob/master/24/alpine/Dockerfile))
+
+- `23.0`, `23` ([23/Dockerfile](https://github.com/ruimarinho/docker-bitcoin-core/blob/master/23/Dockerfile)) [**multi-arch**]
+- `23.0-alpine`, `23-alpine` ([23/alpine/Dockerfile](https://github.com/ruimarinho/docker-bitcoin-core/blob/master/23/alpine/Dockerfile))
+
+- `22.0`, `22`, ([22/Dockerfile](https://github.com/ruimarinho/docker-bitcoin-core/blob/master/22/Dockerfile)) [**multi-arch**]
+- `22.0-alpine`, `22-alpine` ([22/alpine/Dockerfile](https://github.com/ruimarinho/docker-bitcoin-core/blob/master/22/alpine/Dockerfile))
 
 **Multi-architecture builds**
 

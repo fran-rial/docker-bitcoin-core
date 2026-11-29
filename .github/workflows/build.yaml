@@ -24,8 +24,6 @@ jobs:
       matrix:
         version:
           - "32/alpine-synology"
-          - "28"
-          - "28/alpine"
 
     steps:
       - name: Set up QEMU

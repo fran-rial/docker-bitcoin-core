@@ -1,5 +1,10 @@
 # Bitcoin Core 32.1 Alpine candidates
 
+Bitcoin Core 22, 23, 24 and 28 have reached end of life and no longer
+generally receive upstream security fixes. CI no longer builds these versions,
+although their Dockerfiles and previously published tags may still be available.
+See the official [Bitcoin Core software life cycle](https://bitcoincore.org/en/lifecycle/).
+
 These are source-build candidates; publication depends on the build workflow.
 Like Alpine 28, the entrypoint starts as root and switches Bitcoin commands to
 the `bitcoin` user, defaulting to UID 100 and GID 101. Runtime `UID` and `GID`
