@@ -13,6 +13,9 @@ permissions:
   contents: read
   packages: write
 
+env:
+  SYNOLOGY_ENABLE_ARM: ${{ vars.SYNOLOGY_ENABLE_ARM || 'false' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -20,8 +23,6 @@ jobs:
       fail-fast: false
       matrix:
         version:
-          - "32"
-          - "32/alpine"
           - "32/alpine-synology"
           - "28"
           - "28/alpine"
@@ -44,11 +45,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Test Alpine variant metadata
-        if: matrix.version == '32/alpine'
-        run: bash 32/alpine/tests/workflow.sh
-
-      - name: Prepare build metadata
+      - &prepare
+        name: Prepare build metadata
         id: prepare
         env:
           MATRIX_VERSION: ${{ matrix.version }}
@@ -84,7 +82,13 @@ jobs:
           [ -n "${latest_major}" ] || latest_major="32"
 
           platforms="linux/amd64"
-          if [[ "${MATRIX_VERSION}" == "32/alpine" || "${MATRIX_VERSION}" == "32/alpine-synology" ]] || \
+          if [[ "${MATRIX_VERSION}" == "32/alpine-synology" ]]; then
+            case "${SYNOLOGY_ENABLE_ARM:-false}" in
+              true) platforms="linux/amd64,linux/arm/v7,linux/arm64" ;;
+              false) ;;
+              *) echo "SYNOLOGY_ENABLE_ARM must be true or false" >&2; exit 1 ;;
+            esac
+          elif [[ "${MATRIX_VERSION}" == "32/alpine" ]] || \
              { [[ "${MATRIX_VERSION}" != *"alpine"* ]] && [ "$(version_num "${MATRIX_VERSION}")" -ge "$(version_num "0.19")" ]; }; then
             platforms="linux/amd64,linux/arm/v7,linux/arm64"
           fi
@@ -193,7 +197,8 @@ jobs:
             echo "repo_name=${repo_name}"
           } >> "${GITHUB_OUTPUT}"
 
-      - name: Attempt login to GHCR
+      - &ghcr_login
+        name: Attempt login to GHCR
         id: ghcr_login
         if: steps.prepare.outputs.build == 'true' && steps.prepare.outputs.push == 'true'
         continue-on-error: true
@@ -203,11 +208,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Warn if GHCR login failed
+      - &ghcr_warning
+        name: Warn if GHCR login failed
         if: steps.prepare.outputs.build == 'true' && steps.prepare.outputs.push == 'true' && steps.ghcr_login.outcome != 'success'
         run: echo "::warning::Skipping ghcr.io push for ${{ matrix.version }} because login failed."
 
-      - name: Attempt login to Docker Hub
+      - &dockerhub_login
+        name: Attempt login to Docker Hub
         id: dockerhub_login
         if: steps.prepare.outputs.build == 'true' && steps.prepare.outputs.push == 'true'
         continue-on-error: true
@@ -216,11 +223,13 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Warn if Docker Hub login failed
+      - &dockerhub_warning
+        name: Warn if Docker Hub login failed
         if: steps.prepare.outputs.build == 'true' && steps.prepare.outputs.push == 'true' && steps.dockerhub_login.outcome != 'success'
         run: echo "::warning::Skipping Docker Hub push for ${{ matrix.version }} because DOCKERHUB_USERNAME or DOCKERHUB_TOKEN is missing, expired, or invalid."
 
-      - name: Attempt login to quay.io
+      - &quay_login
+        name: Attempt login to quay.io
         id: quay_login
         if: steps.prepare.outputs.build == 'true' && steps.prepare.outputs.push == 'true'
         continue-on-error: true
@@ -230,11 +239,13 @@ jobs:
           username: ${{ secrets.QUAY_USERNAME }}
           password: ${{ secrets.QUAY_TOKEN }}
 
-      - name: Warn if quay.io login failed
+      - &quay_warning
+        name: Warn if quay.io login failed
         if: steps.prepare.outputs.build == 'true' && steps.prepare.outputs.push == 'true' && steps.quay_login.outcome != 'success'
         run: echo "::warning::Skipping quay.io push for ${{ matrix.version }} because QUAY_USERNAME or QUAY_TOKEN is missing, expired, or invalid."
 
-      - name: Assemble final image tags
+      - &final_tags
+        name: Assemble final image tags
         id: final_tags
         if: steps.prepare.outputs.build == 'true'
         env:
@@ -319,3 +330,98 @@ jobs:
             "${build_args[@]}" \
             "${tag_args[@]}" \
             "${BUILD_CONTEXT}/"
+
+  native-matrix:
+    runs-on: ubuntu-latest
+    outputs:
+      builds: ${{ steps.matrix.outputs.builds }}
+      versions: ${{ steps.matrix.outputs.versions }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Test Alpine workflow routing
+        run: |
+          bash 32/alpine/tests/workflow.sh
+          bash 32/alpine/tests/native-workflow.sh
+      - name: Discover Bitcoin 32+ builds
+        id: matrix
+        run: bash .github/scripts/native-matrix.sh
+
+  native-build:
+    needs: native-matrix
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.native-matrix.outputs.builds) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *prepare
+      - name: Set up QEMU for ARMv7
+        if: steps.prepare.outputs.build == 'true' && matrix.arch == 'armv7'
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+      - name: Set up Docker Buildx
+        if: steps.prepare.outputs.build == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - *ghcr_login
+      - *ghcr_warning
+      - *dockerhub_login
+      - *dockerhub_warning
+      - *quay_login
+      - *quay_warning
+      - *final_tags
+      - name: Build platform image
+        if: steps.prepare.outputs.build == 'true'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          BUILD_CONTEXT: ${{ steps.prepare.outputs.build_context }}
+          USE_DEV_URANDOM: ${{ steps.prepare.outputs.use_dev_urandom }}
+          BUILD_DATE: ${{ steps.prepare.outputs.build_date }}
+          RAW_TAGS: ${{ steps.final_tags.outputs.tags }}
+          PUSH_ENABLED: ${{ steps.final_tags.outputs.effective_push }}
+          DIGEST_DIR: ${{ runner.temp }}/native-digests
+        run: bash .github/scripts/build-native.sh
+      - name: Record platform digests
+        if: steps.prepare.outputs.build == 'true' && steps.final_tags.outputs.effective_push == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: native-${{ matrix.slug }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/native-digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  native-manifest:
+    needs: [native-matrix, native-build]
+    if: github.event_name == 'push' && needs.native-build.result == 'success'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.native-matrix.outputs.versions) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - *prepare
+      - name: Set up Docker Buildx
+        if: steps.prepare.outputs.build == 'true'
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - *ghcr_login
+      - *ghcr_warning
+      - *dockerhub_login
+      - *dockerhub_warning
+      - *quay_login
+      - *quay_warning
+      - *final_tags
+      - name: Download platform digests
+        if: steps.prepare.outputs.build == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: native-${{ matrix.slug }}-*
+          path: ${{ runner.temp }}/native-digests
+      - name: Publish multi-platform manifests
+        if: steps.prepare.outputs.build == 'true'
+        env:
+          RAW_TAGS: ${{ steps.final_tags.outputs.tags }}
+          VERSION_SLUG: ${{ matrix.slug }}
+          DIGEST_DIR: ${{ runner.temp }}/native-digests
+        run: bash .github/scripts/merge-native.sh

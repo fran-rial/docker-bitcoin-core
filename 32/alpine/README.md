@@ -27,6 +27,15 @@ pushes to `master` or `main` can also move the floating `alpine` tag when
 registry authentication succeeds. Publication requires the checks below
 and a review of tag policy.
 
+For Bitcoin 32 and newer, CI builds standard Debian and Alpine images
+separately per architecture. AMD64 uses an x86 runner, ARM64 uses a native
+ARM64 runner, and ARMv7 uses QEMU on an ARM64 runner. On pushes, each
+successful build publishes an architecture-specific digest; a subsequent job
+assembles and checks the multi-platform tags only after all platform builds
+succeed. Pull requests build without publishing. Registry login failures are
+reported and the affected registry is skipped; missing or invalid digests
+for any selected registry stop manifest publication.
+
 ## Signature verification and comparison
 
 The Dockerfile imports builder keys from a
@@ -104,9 +113,13 @@ wallet migration, or full compatibility qualification.
 CI builds the variant with `USE_DEV_URANDOM=1`; tags `32.1`,
 `32.1-alpine`, or `32.1-alpine-synology` publish it as
 `32.1-alpine-synology` when registry authentication succeeds. Main-branch
-pushes publish `32-alpine-synology`, not the floating `alpine` tag. The image
-uses the same architecture targets as the standard Alpine build, but only
-the x86-64 host above has had this isolated startup test.
+pushes publish `32-alpine-synology`, not the floating `alpine` tag. The
+Synology variant currently targets only `linux/amd64`. Set the GitHub Actions
+repository variable `SYNOLOGY_ENABLE_ARM` to `true` to also build
+`linux/arm64` and `linux/arm/v7`; leave it unset or set it to `false` to skip
+them. ARM Synology builds have not been qualified.
+If enabled, they currently use QEMU on the x86 runner rather than the
+standard images' separate ARM runners.
 
 ### Further qualification
 
