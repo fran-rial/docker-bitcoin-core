@@ -78,6 +78,8 @@ for mode in 0 1; do
     RAW_TAGS="example:tag" BUILD_CONTEXT="32/alpine" USE_DEV_URANDOM="$mode" \
     BUILD_JOBS="$jobs" GITHUB_SHA=12345678 bash "$tmp/build"
   grep -Fx "USE_DEV_URANDOM=$mode" "$tmp/args" >/dev/null
+  grep -Fx -- '--pull' "$tmp/args" >/dev/null
+  grep -Fx -- '--no-cache' "$tmp/args" >/dev/null
   if [ "$mode" = 1 ]; then
     grep -Fx 'BUILD_JOBS=2' "$tmp/args" >/dev/null
   elif grep -q '^BUILD_JOBS=' "$tmp/args"; then

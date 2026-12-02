@@ -56,6 +56,8 @@ export DIGEST_DIR="$tmp/build-digests"
 : > "$DOCKER_LOG"
 PUSH_ENABLED=false bash .github/scripts/build-native.sh
 grep -Fx 'type=image,push=false' "$DOCKER_LOG" >/dev/null
+grep -Fx -- '--pull' "$DOCKER_LOG" >/dev/null
+grep -Fx -- '--no-cache' "$DOCKER_LOG" >/dev/null
 if grep -E 'push=true|push-by-digest|--metadata-file' "$DOCKER_LOG" >/dev/null || [ -e "$DIGEST_DIR" ]; then
   echo "Pull request build unexpectedly published an image" >&2
   exit 1
@@ -64,6 +66,8 @@ fi
 : > "$DOCKER_LOG"
 PUSH_ENABLED=true bash .github/scripts/build-native.sh
 test "$(grep -c '^CALL$' "$DOCKER_LOG")" -eq 3
+test "$(grep -c '^--pull$' "$DOCKER_LOG")" -eq 1
+test "$(grep -c '^--no-cache$' "$DOCKER_LOG")" -eq 1
 for repo in ghcr.io/owner/repo owner/repo quay.io/owner/repo; do
   grep -Fx "type=image,name=$repo,push-by-digest=true,name-canonical=true,push=true" "$DOCKER_LOG" >/dev/null
 done

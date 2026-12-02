@@ -321,6 +321,7 @@ jobs:
           echo "Tags: ${RAW_TAGS}"
 
           docker buildx build \
+            --pull --no-cache \
             --platform "${{ steps.prepare.outputs.platforms }}" \
             --output "type=image,push=${{ steps.final_tags.outputs.effective_push }}" \
             --progress=plain \

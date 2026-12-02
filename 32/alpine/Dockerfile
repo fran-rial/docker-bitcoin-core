@@ -15,7 +15,8 @@ ARG GUIX_SIGS_COMMIT
 ARG BUILD_JOBS
 ARG USE_DEV_URANDOM
 
-RUN apk add --no-cache \
+RUN apk upgrade --no-cache \
+  && apk add --no-cache \
   boost-dev \
   build-base \
   ca-certificates \
@@ -103,7 +104,8 @@ ENV BITCOIN_DATA=/home/bitcoin/.bitcoin \
     BITCOIN_VERSION=${BITCOIN_VERSION} \
     PATH=${BITCOIN_PREFIX}/bin:${PATH}
 
-RUN addgroup -g "${GID}" -S bitcoin \
+RUN apk upgrade --no-cache \
+  && addgroup -g "${GID}" -S bitcoin \
   && adduser -u "${UID}" -S -G bitcoin bitcoin \
   && apk add --no-cache libstdc++ shadow sqlite-libs su-exec zeromq
 

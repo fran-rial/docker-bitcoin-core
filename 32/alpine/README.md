@@ -67,11 +67,20 @@ can change.
 On a Docker-capable Linux or WSL host, from the repository root:
 
 ```sh
-docker build --platform linux/amd64 -t bitcoin-core:32.1-alpine-candidate 32/alpine
+docker build --pull --no-cache --platform linux/amd64 -t bitcoin-core:32.1-alpine-candidate 32/alpine
 docker run --rm --entrypoint bitcoind bitcoin-core:32.1-alpine-candidate -version
 docker run --rm --entrypoint bitcoin-cli bitcoin-core:32.1-alpine-candidate -version
 docker run --rm --entrypoint bitcoin-tx bitcoin-core:32.1-alpine-candidate -version
+docker scout cves --platform linux/amd64 local://bitcoin-core:32.1-alpine-candidate
 ```
+
+The Alpine builder and runtime upgrade installed packages from the configured
+Alpine repositories during a fresh build. CI uses `--pull --no-cache` for the
+first build of each platform; later registry exports reuse the build cache.
+The Debian image upgrades installed packages and installs the current `gosu`
+package provided by its Debian repositories. That does not guarantee the
+latest upstream Go release or remove all scanner findings. Review scan results
+against the package advisory and applicable execution paths.
 
 The standard source build uses the processor count reported by `nproc` for
 parallel compile jobs, falling back to four if it cannot determine a valid
@@ -105,7 +114,7 @@ not establish general support for older kernels.
 From the repository root on the DiskStation:
 
 ```sh
-docker build --platform linux/amd64 --build-arg USE_DEV_URANDOM=1 --build-arg BUILD_JOBS=2 \
+docker build --pull --no-cache --platform linux/amd64 --build-arg USE_DEV_URANDOM=1 --build-arg BUILD_JOBS=2 \
   -t bitcoin-core:32.1-alpine-synology 32/alpine
 docker run --rm bitcoin-core:32.1-alpine-synology \
   -regtest -networkactive=0 -daemon=0 -nosettings -stopafterblockimport
