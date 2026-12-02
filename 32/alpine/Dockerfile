@@ -15,7 +15,8 @@ ARG GUIX_SIGS_COMMIT
 ARG BUILD_JOBS
 ARG USE_DEV_URANDOM
 
-RUN apk add --no-cache \
+RUN apk upgrade --no-cache \
+  && apk add --no-cache \
   boost-dev \
   build-base \
   ca-certificates \
@@ -49,7 +50,7 @@ RUN set -eu; \
   sh /usr/local/bin/verify-signatures SHA256SUMS.status; \
   grep -E "  bitcoin-${BITCOIN_VERSION}\.tar\.gz$" SHA256SUMS | sha256sum -c -; \
   tar -xzf "bitcoin-${BITCOIN_VERSION}.tar.gz"; \
-  rm -rf "$GNUPGHOME" keys.tar.gz "guix.sigs-${GUIX_SIGS_COMMIT}" SHA256SUMS SHA256SUMS.asc SHA256SUMS.status "bitcoin-${BITCOIN_VERSION}.tar.gz"
+  rm -rf keys.tar.gz "guix.sigs-${GUIX_SIGS_COMMIT}" SHA256SUMS SHA256SUMS.asc SHA256SUMS.status "bitcoin-${BITCOIN_VERSION}.tar.gz"
 
 WORKDIR /build/bitcoin-${BITCOIN_VERSION}
 
@@ -105,6 +106,7 @@ ENV BITCOIN_DATA=/home/bitcoin/.bitcoin \
 
 RUN addgroup -g "${GID}" -S bitcoin \
   && adduser -u "${UID}" -S -G bitcoin bitcoin \
+  && apk upgrade --no-cache \
   && apk add --no-cache libstdc++ shadow sqlite-libs su-exec zeromq
 
 COPY --from=builder --chown=root:root "${BITCOIN_PREFIX}" "${BITCOIN_PREFIX}"

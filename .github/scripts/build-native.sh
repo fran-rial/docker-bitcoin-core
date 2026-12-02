@@ -9,7 +9,7 @@ if [ "$BUILD_CONTEXT" = "32/alpine" ]; then
 fi
 
 if [ "$PUSH_ENABLED" != "true" ]; then
-  docker buildx build "${build_args[@]}" --output type=image,push=false "$BUILD_CONTEXT/"
+  docker buildx build --pull --no-cache "${build_args[@]}" --output type=image,push=false "$BUILD_CONTEXT/"
   exit
 fi
 
@@ -31,15 +31,17 @@ for tag in "${tags[@]}"; do
   fi
 done
 
+fresh_args=(--pull --no-cache)
 for repo in "${repos[@]}"; do
   case "$repo" in
     ghcr.io/*) registry=ghcr ;;
     quay.io/*) registry=quay ;;
     *) registry=dockerhub ;;
   esac
-  docker buildx build "${build_args[@]}" \
+  docker buildx build "${fresh_args[@]+"${fresh_args[@]}"}" "${build_args[@]}" \
     --output "type=image,name=$repo,push-by-digest=true,name-canonical=true,push=true" \
     --metadata-file "$metadata" "$BUILD_CONTEXT/"
   digest="$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$metadata")"
   printf '%s\n' "$digest" > "$DIGEST_DIR/$registry"
+  fresh_args=()
 done
