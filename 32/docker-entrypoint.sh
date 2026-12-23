@@ -32,7 +32,10 @@ fi
 
 if [ "$1" = "bitcoind" ] || [ "$1" = "bitcoin-cli" ] || [ "$1" = "bitcoin-tx" ]; then
   echo
-  exec gosu bitcoin "$@"
+  # setpriv keeps the environment, so set HOME like gosu did (bitcoin-cli finds ~/.bitcoin through it).
+  HOME="$(getent passwd bitcoin | cut -d: -f6)"
+  export HOME
+  exec setpriv --reuid="$(id -u bitcoin)" --regid="$(id -g bitcoin)" --init-groups "$@"
 fi
 
 echo
