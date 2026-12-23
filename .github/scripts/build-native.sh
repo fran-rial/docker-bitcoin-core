@@ -8,9 +8,18 @@ if [ "$BUILD_CONTEXT" = "32/alpine" ]; then
   build_args+=(--build-arg "USE_DEV_URANDOM=$USE_DEV_URANDOM")
 fi
 
+case "${1:-}" in
+  load)
+    # Fresh build loaded into Docker for the vulnerability scan; publish reuses its layers.
+    docker buildx build --pull --no-cache "${build_args[@]}" --load --tag "$SCAN_TAG" "$BUILD_CONTEXT/"
+    exit
+    ;;
+  publish) ;;
+  *) echo "usage: $0 load|publish" >&2; exit 2 ;;
+esac
+
 if [ "$PUSH_ENABLED" != "true" ]; then
-  docker buildx build --pull --no-cache "${build_args[@]}" --output type=image,push=false "$BUILD_CONTEXT/"
-  exit
+  exit 0
 fi
 
 mkdir -p "$DIGEST_DIR"
@@ -31,17 +40,15 @@ for tag in "${tags[@]}"; do
   fi
 done
 
-fresh_args=(--pull --no-cache)
 for repo in "${repos[@]}"; do
   case "$repo" in
     ghcr.io/*) registry=ghcr ;;
     quay.io/*) registry=quay ;;
     *) registry=dockerhub ;;
   esac
-  docker buildx build "${fresh_args[@]+"${fresh_args[@]}"}" "${build_args[@]}" \
+  docker buildx build "${build_args[@]}" \
     --output "type=image,name=$repo,push-by-digest=true,name-canonical=true,push=true" \
     --metadata-file "$metadata" "$BUILD_CONTEXT/"
   digest="$(jq -er '."containerimage.digest" | select(test("^sha256:[0-9a-f]{64}$"))' "$metadata")"
   printf '%s\n' "$digest" > "$DIGEST_DIR/$registry"
-  fresh_args=()
 done

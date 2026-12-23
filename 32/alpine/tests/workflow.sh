@@ -54,18 +54,14 @@ check 32/alpine refs/heads/main push 'tag_suffixes=32-alpine alpine'
 check 32 refs/heads/master push 'tag_suffixes=32 latest'
 check 32/alpine refs/pull/1/merge pull_request 'push=false'
 
-awk '
-  /name: Build Docker image/ { build=1 }
-  build && /^        run: \|/ { script=1; next }
-  script && /^  [a-z][a-z-]*:/ { exit }
-  script {
-    sub(/^          /, "")
-    gsub(/\$\{\{ steps\.prepare\.outputs\.build_date \}\}/, "test-date")
-    gsub(/\$\{\{ steps\.prepare\.outputs\.platforms \}\}/, "linux/amd64")
-    gsub(/\$\{\{ steps\.final_tags\.outputs\.effective_push \}\}/, "false")
-    print
-  }
-' .github/workflows/build.yaml > "$tmp/build"
+for event in schedule workflow_dispatch; do
+  check 32 refs/heads/master "$event" 'tag_suffixes=32 latest 32.1'
+  check 32/alpine refs/heads/main "$event" 'tag_suffixes=32-alpine alpine 32.1-alpine'
+  check 32/alpine-synology refs/heads/main "$event" 'tag_suffixes=32-alpine-synology 32.1-alpine-synology'
+done
+check 32/alpine refs/heads/feature workflow_dispatch 'tag_suffixes=32-alpine alpine'
+grep -Fx 'push=false' "$tmp/output" >/dev/null
+
 cat > "$tmp/docker" <<'EOF'
 #!/bin/sh
 printf '%s\n' "$@" > "$TEST_DOCKER_ARGS"
@@ -74,19 +70,33 @@ chmod +x "$tmp/docker"
 for mode in 0 1; do
   jobs=""
   if [ "$mode" = 1 ]; then jobs=2; fi
-  PATH="$tmp:$PATH" TEST_DOCKER_ARGS="$tmp/args" \
-    RAW_TAGS="example:tag" BUILD_CONTEXT="32/alpine" USE_DEV_URANDOM="$mode" \
-    BUILD_JOBS="$jobs" GITHUB_SHA=12345678 bash "$tmp/build"
-  grep -Fx "USE_DEV_URANDOM=$mode" "$tmp/args" >/dev/null
-  grep -Fx -- '--pull' "$tmp/args" >/dev/null
-  grep -Fx -- '--no-cache' "$tmp/args" >/dev/null
-  if [ "$mode" = 1 ]; then
-    grep -Fx 'BUILD_JOBS=2' "$tmp/args" >/dev/null
-  elif grep -q '^BUILD_JOBS=' "$tmp/args"; then
-    echo "Standard build unexpectedly overrides BUILD_JOBS" >&2
-    exit 1
-  fi
-  grep -Fx "32/alpine/" "$tmp/args" >/dev/null
+  for phase in load publish; do
+    PATH="$tmp:$PATH" TEST_DOCKER_ARGS="$tmp/args" \
+      RAW_TAGS="example:tag" BUILD_CONTEXT="32/alpine" USE_DEV_URANDOM="$mode" \
+      BUILD_JOBS="$jobs" BUILD_DATE=test-date PLATFORMS=linux/amd64 PUSH_ENABLED=false \
+      SCAN_TAG=scan-target:test GITHUB_SHA=12345678 bash .github/scripts/build-image.sh "$phase" > /dev/null
+    grep -Fx "USE_DEV_URANDOM=$mode" "$tmp/args" >/dev/null
+    grep -Fx -- '--pull' "$tmp/args" >/dev/null
+    if [ "$phase" = load ]; then
+      grep -Fx -- '--no-cache' "$tmp/args" >/dev/null
+      grep -Fx -- '--load' "$tmp/args" >/dev/null
+      grep -Fx 'scan-target:test' "$tmp/args" >/dev/null
+    else
+      grep -Fx 'type=image,push=false' "$tmp/args" >/dev/null
+      grep -Fx 'example:tag' "$tmp/args" >/dev/null
+      if grep -Fx -- '--no-cache' "$tmp/args" >/dev/null; then
+        echo "Publish build must reuse the scanned layers" >&2
+        exit 1
+      fi
+    fi
+    if [ "$mode" = 1 ]; then
+      grep -Fx 'BUILD_JOBS=2' "$tmp/args" >/dev/null
+    elif grep -q '^BUILD_JOBS=' "$tmp/args"; then
+      echo "Standard build unexpectedly overrides BUILD_JOBS" >&2
+      exit 1
+    fi
+    grep -Fx "32/alpine/" "$tmp/args" >/dev/null
+  done
 done
 
 awk '

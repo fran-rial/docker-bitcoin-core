@@ -1,0 +1,6 @@
+# Vulnerabilities accepted after review. CI fails on every fixable finding
+# (all severities) that is not listed here.
+#
+# Only add an entry with a justification and an expiry date, for example:
+#   # Not reachable: <why>. Reviewed <date> by <who>.
+#   CVE-2026-00000 exp:2027-03-31
