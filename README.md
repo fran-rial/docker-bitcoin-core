@@ -35,6 +35,10 @@ The newest images (Debian-based, *0.19+*) provide built-in support for multiple 
 - `ruimarinho/bitcoin-core:<version>`: based on a slim Debian image, this tag format points to a specific version branch (e.g. `0.20`) or release of Bitcoin Core (e.g. `0.20.1`). Uses the pre-compiled binaries which are distributed by the Bitcoin Core team.
 - `ruimarinho/bitcoin-core:<version>-alpine`: same as above but using the Alpine Linux distribution.
 
+**Security updates**
+
+The current release images (`32`, `32.1`, `latest`, `32-alpine`, `32.1-alpine`, `alpine` and the Synology variant) are rebuilt every Monday from fresh base images with all distribution updates applied. Each platform image is scanned with Trivy before it is published; the build fails on any vulnerability, of any severity, that has a fix available. A rebuilt tag points to a new digest, so pin `@sha256:…` if you need an immutable image.
+
 ## What is Bitcoin Core?
 
 Bitcoin Core is a reference client that implements the Bitcoin protocol for remote procedure call (RPC) use. It is also the second Bitcoin client in the network's history. Learn more about Bitcoin Core on the [Bitcoin Developer Reference docs](https://bitcoin.org/en/developer-reference).
@@ -71,6 +75,14 @@ You can also mount a directory in a volume under `/home/bitcoin/.bitcoin` in cas
   -regtest=1
 ```
 
+The data directory is only accessible by its owner (mode `700`), as it holds the wallet and the RPC cookie. To access it as your host user, run the container with your own UID and GID (see [Using a custom user id (UID) and group id (GID)](#using-a-custom-user-id-uid-and-group-id-gid)):
+
+```sh
+❯ docker run -e UID=$(id -u) -e GID=$(id -g) -v ${PWD}/data:/home/bitcoin/.bitcoin -it --rm ruimarinho/bitcoin-core \
+  -printtoconsole \
+  -regtest=1
+```
+
 You can optionally create a service using `docker-compose`:
 
 ```yml
@@ -85,7 +97,7 @@ bitcoin-core:
 
 By default, images are created with a `bitcoin` user/group using a static UID/GID (`101:101` on Debian and `100:101` on Alpine). You may customize the user and group ids using the build arguments `UID` (`--build-arg UID=<uid>`) and `GID` (`--build-arg GID=<gid>`).
 
-If you'd like to use the pre-built images, uou can also customize the UID/GID on runtime via environment variables `$UID` and `$GID`:
+If you'd like to use the pre-built images, you can also customize the UID/GID on runtime via environment variables `$UID` and `$GID`:
 
 ```sh
 ❯ docker run -e UID=10000 -e GID=10000 -it --rm ruimarinho/bitcoin-core \

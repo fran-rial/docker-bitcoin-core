@@ -8,10 +8,15 @@ on:
     tags:
       - "*"
   pull_request:
+  # Weekly clean rebuild so published images pick up distro security fixes.
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
   packages: write
+  security-events: write
 
 env:
   SYNOLOGY_ENABLE_ARM: ${{ vars.SYNOLOGY_ENABLE_ARM || 'false' }}
@@ -178,6 +183,22 @@ jobs:
             fi
           fi
 
+          # Scheduled and manual rebuilds of the default branch also refresh the
+          # current release tag (e.g. 32.1, 32.1-alpine) with the latest OS fixes.
+          if [[ "${push_enabled}" == "true" && "${GITHUB_REF}" != refs/tags/* ]] && \
+             [[ "${GITHUB_EVENT_NAME}" == "schedule" || "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            release_version="$(awk -F= '/^ARG BITCOIN_VERSION=/ { print $2; exit }' "${build_context}/Dockerfile")"
+            if [[ ! "${release_version}" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+              echo "Invalid Bitcoin version in ${build_context}/Dockerfile" >&2
+              exit 1
+            fi
+            case "${MATRIX_VERSION}" in
+              */alpine-synology) tag_suffixes+=("${release_version}-alpine-synology") ;;
+              */alpine) tag_suffixes+=("${release_version}-alpine") ;;
+              *) tag_suffixes+=("${release_version}") ;;
+            esac
+          fi
+
           {
             echo "build=true"
             echo "push=${push_enabled}"
@@ -292,44 +313,63 @@ jobs:
           echo "tags=${joined%,}" >> "${GITHUB_OUTPUT}"
           echo "effective_push=${PUSH_ENABLED}" >> "${GITHUB_OUTPUT}"
 
-      - name: Build Docker image
+      - name: Build image for scanning
         if: steps.prepare.outputs.build == 'true'
         env:
-          RAW_TAGS: ${{ steps.final_tags.outputs.tags }}
           BUILD_CONTEXT: ${{ steps.prepare.outputs.build_context }}
           USE_DEV_URANDOM: ${{ steps.prepare.outputs.use_dev_urandom }}
           BUILD_JOBS: ${{ steps.prepare.outputs.build_jobs }}
-        run: |
-          set -euo pipefail
+          BUILD_DATE: ${{ steps.prepare.outputs.build_date }}
+          SCAN_TAG: scan-target:build
+        run: bash .github/scripts/build-image.sh load
 
-          IFS=',' read -r -a tag_arr <<< "${RAW_TAGS}"
-          tag_args=()
-          build_args=()
-          if [[ "${BUILD_CONTEXT}" == "32/alpine" ]]; then
-            build_args+=(--build-arg "USE_DEV_URANDOM=${USE_DEV_URANDOM}")
-            if [[ -n "${BUILD_JOBS}" ]]; then
-              build_args+=(--build-arg "BUILD_JOBS=${BUILD_JOBS}")
-            fi
-          fi
-          for t in "${tag_arr[@]}"; do
-            [ -n "$t" ] && tag_args+=(--tag "$t")
-          done
+      - name: Report all vulnerabilities as SARIF
+        if: steps.prepare.outputs.build == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan-target:build
+          version: v0.77.0
+          scanners: vuln
+          vuln-type: os,library
+          format: sarif
+          output: trivy.sarif
+          exit-code: "0"
+          trivyignores: .trivyignore
 
-          echo "Build date: ${{ steps.prepare.outputs.build_date }}"
-          echo "Docker platform: ${{ steps.prepare.outputs.platforms }}"
-          echo "Push: ${{ steps.final_tags.outputs.effective_push }}"
-          echo "Tags: ${RAW_TAGS}"
+      - name: Upload SARIF to code scanning
+        if: steps.prepare.outputs.build == 'true'
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-${{ matrix.version }}
 
-          docker buildx build \
-            --pull --no-cache \
-            --platform "${{ steps.prepare.outputs.platforms }}" \
-            --output "type=image,push=${{ steps.final_tags.outputs.effective_push }}" \
-            --progress=plain \
-            --build-arg "BUILD_DATE=${{ steps.prepare.outputs.build_date }}" \
-            --build-arg "VCS_REF=${GITHUB_SHA::8}" \
-            "${build_args[@]}" \
-            "${tag_args[@]}" \
-            "${BUILD_CONTEXT}/"
+      - name: Fail on fixable vulnerabilities
+        if: steps.prepare.outputs.build == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan-target:build
+          version: v0.77.0
+          skip-setup-trivy: true
+          scanners: vuln
+          vuln-type: os,library
+          ignore-unfixed: true
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          format: table
+          exit-code: "1"
+          trivyignores: .trivyignore
+
+      - name: Build and publish Docker image
+        if: steps.prepare.outputs.build == 'true'
+        env:
+          BUILD_CONTEXT: ${{ steps.prepare.outputs.build_context }}
+          USE_DEV_URANDOM: ${{ steps.prepare.outputs.use_dev_urandom }}
+          BUILD_JOBS: ${{ steps.prepare.outputs.build_jobs }}
+          BUILD_DATE: ${{ steps.prepare.outputs.build_date }}
+          PLATFORMS: ${{ steps.prepare.outputs.platforms }}
+          RAW_TAGS: ${{ steps.final_tags.outputs.tags }}
+          PUSH_ENABLED: ${{ steps.final_tags.outputs.effective_push }}
+        run: bash .github/scripts/build-image.sh publish
 
   native-matrix:
     runs-on: ubuntu-latest
@@ -406,7 +446,52 @@ jobs:
       - *quay_login
       - *quay_warning
       - *final_tags
-      - name: Build platform image
+      - name: Build platform image for scanning
+        if: steps.prepare.outputs.build == 'true'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          BUILD_CONTEXT: ${{ steps.prepare.outputs.build_context }}
+          USE_DEV_URANDOM: ${{ steps.prepare.outputs.use_dev_urandom }}
+          BUILD_DATE: ${{ steps.prepare.outputs.build_date }}
+          SCAN_TAG: scan-target:${{ matrix.slug }}-${{ matrix.arch }}
+        run: bash .github/scripts/build-native.sh load
+      - name: Report all vulnerabilities as SARIF
+        if: steps.prepare.outputs.build == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan-target:${{ matrix.slug }}-${{ matrix.arch }}
+          version: v0.77.0
+          scanners: vuln
+          vuln-type: os,library
+          format: sarif
+          output: trivy.sarif
+          exit-code: "0"
+          trivyignores: .trivyignore
+
+      - name: Upload SARIF to code scanning
+        if: steps.prepare.outputs.build == 'true'
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          sarif_file: trivy.sarif
+          category: trivy-${{ matrix.slug }}-${{ matrix.arch }}
+
+      - name: Fail on fixable vulnerabilities
+        if: steps.prepare.outputs.build == 'true'
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: scan-target:${{ matrix.slug }}-${{ matrix.arch }}
+          version: v0.77.0
+          skip-setup-trivy: true
+          scanners: vuln
+          vuln-type: os,library
+          ignore-unfixed: true
+          severity: UNKNOWN,LOW,MEDIUM,HIGH,CRITICAL
+          format: table
+          exit-code: "1"
+          trivyignores: .trivyignore
+
+      - name: Publish platform image
         if: steps.prepare.outputs.build == 'true'
         env:
           PLATFORM: ${{ matrix.platform }}
@@ -416,7 +501,7 @@ jobs:
           RAW_TAGS: ${{ steps.final_tags.outputs.tags }}
           PUSH_ENABLED: ${{ steps.final_tags.outputs.effective_push }}
           DIGEST_DIR: ${{ runner.temp }}/native-digests
-        run: bash .github/scripts/build-native.sh
+        run: bash .github/scripts/build-native.sh publish
       - name: Record platform digests
         if: steps.prepare.outputs.build == 'true' && steps.final_tags.outputs.effective_push == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -428,7 +513,7 @@ jobs:
 
   native-manifest:
     needs: [native-matrix, native-build]
-    if: github.event_name == 'push' && needs.native-build.result == 'success'
+    if: github.event_name != 'pull_request' && needs.native-build.result == 'success'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -448,13 +533,13 @@ jobs:
       - *quay_warning
       - *final_tags
       - name: Download platform digests
-        if: steps.prepare.outputs.build == 'true'
+        if: steps.prepare.outputs.build == 'true' && steps.final_tags.outputs.effective_push == 'true'
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: native-${{ matrix.slug }}-*
           path: ${{ runner.temp }}/native-digests
       - name: Publish multi-platform manifests
-        if: steps.prepare.outputs.build == 'true'
+        if: steps.prepare.outputs.build == 'true' && steps.final_tags.outputs.effective_push == 'true'
         env:
           RAW_TAGS: ${{ steps.final_tags.outputs.tags }}
           VERSION_SLUG: ${{ matrix.slug }}

@@ -77,10 +77,14 @@ docker scout cves --platform linux/amd64 local://bitcoin-core:32.1-alpine-candid
 The Alpine builder and runtime upgrade installed packages from the configured
 Alpine repositories during a fresh build. CI uses `--pull --no-cache` for the
 first build of each platform; later registry exports reuse the build cache.
-The Debian image upgrades installed packages and installs the current `gosu`
-package provided by its Debian repositories. That does not guarantee the
-latest upstream Go release or remove all scanner findings. Review scan results
-against the package advisory and applicable execution paths.
+The Debian image downloads and verifies the release in a separate stage, so its
+runtime installs neither `curl`, `gnupg` nor `gosu`; it only applies Debian
+updates to `debian:trixie-slim`. It drops privileges with `setpriv` from
+util-linux, so it ships no Go binaries. The `libsqlite3-0` package comes from
+the base image (via `liblastlog2-2`); bitcoind does not use it, because the
+official release binaries link SQLite statically. Scanners that only read
+package databases do not see that static copy. Review scan results against the
+package advisory and applicable execution paths.
 
 The standard source build uses the processor count reported by `nproc` for
 parallel compile jobs, falling back to four if it cannot determine a valid

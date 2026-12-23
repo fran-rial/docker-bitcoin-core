@@ -54,20 +54,34 @@ export BUILD_DATE=test-date GITHUB_SHA=1234567890
 export RAW_TAGS="ghcr.io/owner/repo:32,ghcr.io/owner/repo:latest,owner/repo:32,quay.io/owner/repo:32"
 export DIGEST_DIR="$tmp/build-digests"
 : > "$DOCKER_LOG"
-PUSH_ENABLED=false bash .github/scripts/build-native.sh
-grep -Fx 'type=image,push=false' "$DOCKER_LOG" >/dev/null
-grep -Fx -- '--pull' "$DOCKER_LOG" >/dev/null
-grep -Fx -- '--no-cache' "$DOCKER_LOG" >/dev/null
+SCAN_TAG=scan-target:test bash .github/scripts/build-native.sh load
+test "$(grep -c '^CALL$' "$DOCKER_LOG")" -eq 1
+for arg in --pull --no-cache --load scan-target:test; do
+  grep -Fx -- "$arg" "$DOCKER_LOG" >/dev/null
+done
 if grep -E 'push=true|push-by-digest|--metadata-file' "$DOCKER_LOG" >/dev/null || [ -e "$DIGEST_DIR" ]; then
-  echo "Pull request build unexpectedly published an image" >&2
+  echo "Scan build unexpectedly published an image" >&2
   exit 1
 fi
 
 : > "$DOCKER_LOG"
-PUSH_ENABLED=true bash .github/scripts/build-native.sh
+PUSH_ENABLED=false bash .github/scripts/build-native.sh publish
+if [ -s "$DOCKER_LOG" ] || [ -e "$DIGEST_DIR" ]; then
+  echo "Pull request build unexpectedly published an image" >&2
+  exit 1
+fi
+if bash .github/scripts/build-native.sh 2>/dev/null; then
+  echo "Missing build phase was accepted" >&2
+  exit 1
+fi
+
+: > "$DOCKER_LOG"
+PUSH_ENABLED=true bash .github/scripts/build-native.sh publish
 test "$(grep -c '^CALL$' "$DOCKER_LOG")" -eq 3
-test "$(grep -c '^--pull$' "$DOCKER_LOG")" -eq 1
-test "$(grep -c '^--no-cache$' "$DOCKER_LOG")" -eq 1
+if grep -Ex -- '--pull|--no-cache' "$DOCKER_LOG" >/dev/null; then
+  echo "Publish builds must reuse the scanned layers" >&2
+  exit 1
+fi
 for repo in ghcr.io/owner/repo owner/repo quay.io/owner/repo; do
   grep -Fx "type=image,name=$repo,push-by-digest=true,name-canonical=true,push=true" "$DOCKER_LOG" >/dev/null
 done
